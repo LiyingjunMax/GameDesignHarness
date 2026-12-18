@@ -4,6 +4,7 @@ import { memo } from './memo.js'
 import { FishLogo } from './dsh-primitives.js'
 import { inkFill } from './inks.js'
 import { isMainOf, sectionCollapsed } from './sources.js'
+import { ProjectArea, splitByProject, useProjects } from './projects/index.js' // Fork H13
 import { currentPart, previewOf, relativeShort } from './text.js'
 import { activityTime, reorderIdList } from '../shared/conversation-order.js'
 import { orderedTeamEntries } from './sidebar-order.js'
@@ -839,21 +840,22 @@ export function TeamSidebar(props) {
     }) : sections
   }, [roster.sections, sectionFolds])
   const sectionSet = useMemo(() => new Set(sections.map(sec => sec.id)), [sections])
+  const projectSnap = useProjects() // Fork H14: re-render when project membership changes
   const ungrouped = useMemo(
-    () => order.filter(entry => !entry.item.sectionId || !sectionSet.has(entry.item.sectionId)),
-    [order, sectionSet],
+    () => order.filter(entry => (!entry.item.sectionId || !sectionSet.has(entry.item.sectionId)) && !splitByProject.isProjectEntry(entry)),
+    [order, sectionSet, projectSnap],
   )
   const entriesBySection = useMemo(() => {
     const map = new Map()
     for (const entry of order) {
       const secId = entry.item.sectionId
-      if (!secId || !sectionSet.has(secId)) continue
+      if (!secId || !sectionSet.has(secId) || splitByProject.isProjectEntry(entry)) continue // Fork H14
       let list = map.get(secId)
       if (!list) { list = []; map.set(secId, list) }
       list.push(entry)
     }
     return map
-  }, [order, sectionSet])
+  }, [order, sectionSet, projectSnap])
   const main = roster.byId[roster.mainBotId]
   // In wide mode, section expand/collapse animates via CSS grid-template-rows; only
   // reorder/membership changes (and rail fold switches, which mount/unmount rows) glide.
@@ -1586,7 +1588,8 @@ export function TeamSidebar(props) {
         onDragOverSec,
         onDropSec,
         onKeyDownSec,
-      }))),
+      })),
+      h(ProjectArea, { roster, order, rowProps, markedUnread, renderEntry: renderSidebarEntry, wide: wideContent })), // Fork H15
     foot)
   const hideTitleToggle = props.hideTitleToggle === true
   return h(Fragment, null,
