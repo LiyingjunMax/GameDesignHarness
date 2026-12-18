@@ -496,7 +496,7 @@ export interface HostRuntime {
   dshUpdateStart: any
   /** @owner src/host/dsh-update.js */
   dshUpdateView: any
-  /** @owner src/host/roster.js */
+  /** @owner src/host/projects/roster-hooks.js, src/host/roster.js (legacy overwrite) */
   duplicateBot: any
   /** @owner src/host/parts.js */
   earlierPage: any
@@ -1212,6 +1212,8 @@ export interface HostRuntime {
   projectRoomLine: any
   /** @owner src/host/delivery.js */
   projectRoomOverflow: any
+  /** @owner src/host/projects/index.js */
+  projects: any
   /** @owner src/host/schedules.js */
   projectScheduleContent: any
   /** @owner src/host/schedules.js */

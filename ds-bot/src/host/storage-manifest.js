@@ -131,6 +131,23 @@ export const STORAGE_MANIFEST = Object.freeze([
     privacyShared: true,
   }),
 
+  // --- Fork (feat/project-scope): project metadata ---
+  entry({
+    name: 'projects.json',
+    scope: 'bot-home',
+    kind: 'file',
+    owner: 'src/host/projects/store.js',
+    writeDiscipline: 'atomic-replace',
+    writeLeaseRequired: false,
+    recovery: 'Temp+replaceFile store owned by the projects module; a missing file means no projects, an unreadable file is reported instead of replaced.',
+    rebuildable: false,
+    hideFromBots: true,
+    moveWithData: true,
+    privacyClass: 'unambiguous',
+    privacyTier: 'host',
+    privacyShared: true,
+  }),
+
   // --- Secrets vault & short-lived secret handles/files ---
   entry({
     name: 'secrets.json',

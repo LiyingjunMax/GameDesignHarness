@@ -16,6 +16,10 @@
       "src/host/browser-plugins.js",
       "src/host/roster.js"
     ],
+    "duplicateBot": [
+      "src/host/projects/roster-hooks.js",
+      "src/host/roster.js"
+    ],
     "load": [
       "src/host/btw.js",
       "src/host/side.js",
