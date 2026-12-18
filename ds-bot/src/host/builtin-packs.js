@@ -31,7 +31,7 @@ export function install(rt) {
   }
   rt.hiddenBuiltinTools = id => {
     if (!rt.isBotSession?.(id)) return new Set()
-    const role = rt.isMainForTurn(id) ? 'main' : 'bot'
+    const role = rt.isMainForTurn(id) || rt.projects?.isProjectChiefSession?.(id) === true ? 'main' : 'bot'
     return new Set(Object.values(BUILTIN_PACKS).flatMap(pack => pack.defaults[role] === 'off' ? pack.tools : []))
   }
   rt.ctx.on('session/event', function freezeBuiltinPacks(session, event) {

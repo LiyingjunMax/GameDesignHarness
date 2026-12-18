@@ -282,6 +282,9 @@ test('apply registers listeners and effects in a fixed order', (t) => {
     'route POST /api/bot',
     'effect ds-bot: load state',
     'effect ds-bot: local agents',
+    // Fork (feat/project-scope): the projects isolation guard.
+    'on tools/pre-execute (prepend)',
+    'on tools/post-execute',
   ])
 })
 

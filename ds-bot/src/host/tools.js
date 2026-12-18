@@ -283,7 +283,7 @@ export function install(rt) {
     return `- "${room.name}" — ${parts.join('; ')}`
   }
   const visibleRooms = self => Object.values(state.rooms).filter(room => rt.isMain(self) || room.members.includes(self))
-  const teamNames = () => Object.values(state.bots).map(bot => bot.name).join(', ')
+  const teamNames = self => Object.values(state.bots).filter(bot => rt.projects?.listedForCaller?.(bot, self) ?? true).map(bot => bot.name).join(', ')
   const groupNames = self => visibleRooms(self).map(room => `"${room.name}"`).join(', ') || 'none'
   const pickRoom = (ref, self) => {
     const matches = rt.findRooms(ref).filter(room => visibleRooms(self).includes(room))
@@ -305,10 +305,10 @@ export function install(rt) {
   const listScope = (args, self) => {
     const all = Object.values(state.bots)
     const bot = args.bot ? rt.findBot(args.bot) : undefined
-    if (args.bot && bot === undefined) return { error: `No Bot named ${args.bot}. Team: ${teamNames()}` }
+    if (args.bot && bot === undefined) return { error: `No Bot named ${args.bot}. Team: ${teamNames(self)}` }
     if (!args.group) {
       const rooms = visibleRooms(self).filter(room => bot === undefined || room.members.includes(bot.id))
-      return { bots: bot ? [bot] : all, rooms, none: bot ? `Group chats: ${bot.name} is in none you can see.` : 'Group chats: none you can see.' }
+      return rt.projects?.filterList?.({ bot: args.bot, self, bots: bot ? [bot] : all, rooms, none: bot ? `Group chats: ${bot.name} is in none you can see.` : 'Group chats: none you can see.', team: teamNames(self) }) ?? { bots: bot ? [bot] : all, rooms, none: bot ? `Group chats: ${bot.name} is in none you can see.` : 'Group chats: none you can see.' }
     }
     const { room, error } = pickRoom(args.group, self)
     if (error !== undefined) return { error }
@@ -953,7 +953,7 @@ export function install(rt) {
       const sender = callerBot(exec)
       if (sender === undefined) return 'Only Bots on the team can use delegate_work.'
       const target = rt.findBot(args.to)
-      if (target === undefined) return `No Bot named ${args.to}. Team: ${Object.values(state.bots).map(bot => bot.name).join(', ')}`
+      if (target === undefined) return `No Bot named ${args.to}. Team: ${teamNames(sender.id)}`
       if (target.id === sender.id) return 'You cannot delegate work to yourself.'
       const rawGoal = String(args.goal ?? args.message ?? '')
       if (rawGoal.trim() === '') return 'Specify a concrete goal or question to delegate.'
@@ -1334,7 +1334,7 @@ export function install(rt) {
       const room = rt.roomOf(rt.groupOwners.get(exec.agent?.id)?.roomId)
       if (room !== undefined) refuse('In a group chat, write a normal reply to share an update with members. Mentions in that reply are for display only.')
       const target = rt.findBot(args.to)
-      if (target === undefined) return `No Bot named ${args.to}. Team: ${Object.values(state.bots).map(bot => bot.name).join(', ')}`
+      if (target === undefined) return `No Bot named ${args.to}. Team: ${teamNames(sender.id)}`
       if (target.id === sender.id) return 'You cannot leave a note for yourself.'
       const rawNote = String(args.note ?? '').trim()
       if (rawNote === '') return 'Write a note to leave.'
@@ -1367,9 +1367,9 @@ export function install(rt) {
     async execute(args, exec) {
       await rt.load()
       const sender = callerBot(exec)
-      if (sender === undefined || !rt.isMain(sender.id)) refuse('Only a Main Bot can stop other Bots.')
+      if (sender === undefined || !(rt.isMain(sender.id) || rt.projects?.actsAsMain?.(sender.id) === true)) refuse('Only a Main Bot can stop other Bots.')
       const target = rt.findBot(args.bot)
-      if (target === undefined) refuse(`No Bot named ${args.bot}. Team: ${Object.values(state.bots).map(bot => bot.name).join(', ')}`)
+      if (target === undefined) refuse(`No Bot named ${args.bot}. Team: ${teamNames(sender.id)}`)
       if (target.id === sender.id) refuse('You cannot stop yourself.')
       const { running } = activeSessions(target.id)
       const activeTasks = (target.tasks ?? []).filter(task => task && ['running', 'waiting_work', 'waiting_approval'].includes(task.status))
@@ -1437,7 +1437,7 @@ export function install(rt) {
     output,
     async execute(args, exec) {
       await rt.load()
-      if (!rt.isMain(rt.selfOf(exec.agent?.id))) return 'Only the Main Bot can create Bots. Ask the Main Bot instead.'
+      if (!(rt.isMain(rt.selfOf(exec.agent?.id)) || rt.projects?.actsAsMain?.(rt.selfOf(exec.agent?.id)) === true)) return 'Only the Main Bot can create Bots. Ask the Main Bot instead.'
       const badRole = roleProblem(args.role)
       if (badRole) return `Could not create the Bot: ${badRole}`
       try {
@@ -1479,7 +1479,7 @@ export function install(rt) {
       if (caller === undefined) return 'Only Bots on the team can use update_bot.'
       const bot = args.bot ? rt.findBot(args.bot) : caller
       if (bot === undefined) return `No Bot named ${args.bot}.`
-      if (bot.id !== caller.id && !rt.isMain(self)) return 'Only a Main Bot can change another Bot. Leave out bot to change yourself, or ask a Main Bot with delegate_work.'
+      if (bot.id !== caller.id && !(rt.isMain(self) || rt.projects?.actsAsMain?.(self) === true)) return 'Only a Main Bot can change another Bot. Leave out bot to change yourself, or ask a Main Bot with delegate_work.'
       const badRole = roleProblem(args.role)
       if (badRole) return `Could not update the Bot: ${badRole} Nothing was changed.`
       try {
@@ -1652,11 +1652,11 @@ export function install(rt) {
     async execute(args, exec) {
       await rt.load()
       const self = rt.selfOf(exec.agent?.id)
-      if (!rt.isMain(self)) return 'Only a Main Bot can create group chats. Ask a Main Bot instead.'
+      if (!(rt.isMain(self) || rt.projects?.actsAsMain?.(self) === true)) return 'Only a Main Bot can create group chats. Ask a Main Bot instead.'
       const { bots, unknown } = resolveBots(args.members)
-      if (unknown.length > 0) return `No Bot named ${unknown.join(', ')}. Team: ${teamNames()}`
+      if (unknown.length > 0) return `No Bot named ${unknown.join(', ')}. Team: ${teamNames(self)}`
       const admin = args.admin ? rt.findBot(args.admin) : rt.botOf(self)
-      if (admin === undefined) return `No Bot named ${args.admin}. Team: ${teamNames()}`
+      if (admin === undefined) return `No Bot named ${args.admin}. Team: ${teamNames(self)}`
       const members = [...new Set([self, ...bots.map(bot => bot.id), admin.id])]
       try {
         const hadRooms = Object.keys(state.rooms).length > 0
@@ -1700,13 +1700,13 @@ export function install(rt) {
       const add = resolveBots(args.add_members)
       const remove = resolveBots(args.remove_members)
       const unknown = [...add.unknown, ...remove.unknown]
-      if (unknown.length > 0) return `No Bot named ${unknown.join(', ')}. Team: ${teamNames()}`
+      if (unknown.length > 0) return `No Bot named ${unknown.join(', ')}. Team: ${teamNames(self)}`
       let admin
       if (args.admin !== undefined && args.admin !== '') {
         if (/^(none|nobody|null|无|没有)$/i.test(String(args.admin).trim())) admin = null
         else {
           admin = rt.findBot(args.admin)?.id
-          if (admin === undefined) return `No Bot named ${args.admin}. Team: ${teamNames()}`
+          if (admin === undefined) return `No Bot named ${args.admin}. Team: ${teamNames(self)}`
         }
       }
       try {
@@ -1859,7 +1859,7 @@ export function install(rt) {
     async execute(args, exec) {
       await rt.load()
       const self = rt.selfOf(exec.agent?.id)
-      if (!rt.isMain(self)) return 'Only a Main Bot can delete group chats.'
+      if (!(rt.isMain(self) || rt.projects?.actsAsMain?.(self) === true)) return 'Only a Main Bot can delete group chats.'
       const { room, error } = pickRoom(args.group, self)
       if (error) return error
       if (rt.roomBusy(room.id)) return `"${room.name}" is in the middle of a round. Delete it after the round ends.`
@@ -2236,7 +2236,7 @@ export function install(rt) {
     if (!rt.canScheduleInGroup?.(id)) hidden.add('group_schedule_create')
     if (!rt.canScriptSchedule?.(id)) hidden.add('schedule_script')
     if (!groupVaultShell(id)) hidden.add(VAULT_SHELL_TOOL)
-    if (!s.main) {
+    if (!s.main && rt.projects?.isProjectChiefSession?.(id) !== true) {
       for (const name of MAIN_ONLY_TOOLS) hidden.add(name)
       if (!s.inRoom) {
         for (const name of GROUP_ONLY_TOOLS) hidden.add(name)

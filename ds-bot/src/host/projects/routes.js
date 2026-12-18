@@ -95,6 +95,7 @@ export function projectRoutes(rt, api) {
     sortedProjects(doc).forEach((item, index) => { item.order = index })
     api.write(doc)
     if (moved.bots.length + moved.rooms.length > 0) await rt.save()
+    for (const id of moved.bots) rt.projects?.cancelCrossScopeWork?.(id)
     return { deleted: project.id, members: mode, ...(target ? { moveTo: target.id } : {}), moved, ...listView() }
   }
 
@@ -130,8 +131,9 @@ export function projectRoutes(rt, api) {
       }
     }
     await rt.save()
+    if (kind === 'bot' && before.projectId !== projectIdOf(record)) rt.projects?.cancelCrossScopeWork?.(record.id)
     // B7 (phase 2): when the project changed, unfinished cross-scope work of this Bot
-    // will be cancelled by the isolation guard. Phase 1 only records the change.
+    // is cancelled by cancelCrossScopeWork above.
     return { kind, id: record.id, before, ...listView() }
   }
 
