@@ -219,3 +219,20 @@ test('toVitePath and exported createOwnPrimitivesPlugin normalize raw Windows pa
   assert.equal(livePrimitives.includes('\\'), false)
   assert.equal(existsSync(livePrimitives), true, `resolved primitives target must exist on disk: ${livePrimitives}`)
 })
+
+test('desktop React bindings share the renderer and leave the plugin namespace intact', async () => {
+  const { resolveId } = viteConfigMod.createOwnPrimitivesPlugin({ uiSrcDir: '/repo/app/ui/src' })
+  const bindings = '/repo/app/ui/src/react-bindings.js'
+  assert.equal(resolveId('react', '/repo/app/ui/src/app.js'), bindings)
+  assert.equal(resolveId('react', '/repo/ds-bot/src/client/sidebar.js'), bindings)
+  for (const importer of [bindings, '/repo/app/ui/src/dsh-client-bridge.js', '/repo/app/node_modules/react-dom/client.js']) {
+    assert.equal(resolveId('react', importer), null)
+  }
+  assert.equal(resolveId('react/jsx-runtime', '/repo/app/ui/src/app.js'), null)
+
+  const react = await import('react')
+  const desktop = await import('../ui/src/react-bindings.js')
+  for (const name of Object.keys(react)) {
+    assert.equal(desktop[name], react[name], name)
+  }
+})

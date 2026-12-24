@@ -47,9 +47,10 @@ RUN corepack prepare pnpm@11.28.5 --activate \
     && chmod -R a+rwx "$COREPACK_HOME" /opt/pnpm-store /opt/pnpm-cache
 
 WORKDIR /opt/ds-bot-deps
-# .npmrc keeps npm from installing the DSH peer dependencies into this folder;
+# Include the build-only adapter used by Mafs. DSH peers here are for local checks;
 # the profile supplies those at runtime.
 COPY ds-bot/package.json ds-bot/package-lock.json ds-bot/.npmrc ./
+COPY ds-bot/dev/mafs-resize/ ./dev/mafs-resize/
 RUN npm ci --no-fund --no-audit
 
 COPY docker/docker.patch.yml /opt/ds-bot/docker.patch.yml

@@ -350,6 +350,7 @@ Includes or depends on the following third-party components:
   - @xyflow/react (https://github.com/xyflow/xyflow), MIT License, Copyright (c) webkid GmbH
   - @dagrejs/dagre (https://github.com/dagrejs/dagre), MIT License, Copyright (c) Chris Pettitt
   - mafs (https://github.com/stevenpetryk/mafs), MIT License, Copyright (c) Steven Petryk
+  - use-resize-observer (https://github.com/ZeeCoder/use-resize-observer), MIT License, Copyright 2018 Viktor Hubert
   - maplibre-gl (https://github.com/maplibre/maplibre-gl-js), BSD-3-Clause License,
     Copyright (c) MapLibre contributors
   - jsonrepair (https://github.com/josdejong/jsonrepair), ISC License,

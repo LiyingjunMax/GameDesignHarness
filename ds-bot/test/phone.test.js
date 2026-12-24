@@ -314,6 +314,18 @@ test('the host enforces a default-deny browser allowlist across every channel ro
     assert.equal(BROWSER_ALLOWED.has(localOnly), false)
   }
 
+  const projectRoutes = runtimeRoutes.filter(entry => entry.domain === 'projects').map(entry => entry.endpoint)
+  assert.ok(projectRoutes.includes('project-assign'))
+  for (const endpoint of projectRoutes) {
+    assert.equal(COMPUTER_ONLY_ENDPOINTS.has(endpoint), true, endpoint)
+    for (const kind of ['phone', 'browser', 'unknown']) {
+      assert.equal(remoteAccessError({ deviceId: 'x', kind }, endpoint)?.code, 'bot/refused', endpoint)
+    }
+  }
+  assert.equal(remoteAccessError(undefined, 'project-assign').code, 'bot/refused')
+  assert.equal(isClassifiedEndpoint('project-future'), false, 'new project routes need explicit classification')
+  assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, 'project-future').code, 'bot/refused')
+
   // Side App endpoints act on this computer alone: `open` moves a window on it, and
   // read/diff/preview/opened/bytes read files out of the computer's own working
   // folders. They are classified computer-only, never team endpoints, and paired

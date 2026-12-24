@@ -1,0 +1,9 @@
+{
+  "name": "@dsbot/mafs-resize",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.cjs",
+  "dependencies": {
+    "resize-observer-v10": "npm:use-resize-observer@10.0.0"
+  }
+}

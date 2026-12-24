@@ -112,6 +112,15 @@
     }
   },
   "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-sandbox": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-sandbox-policy": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-scope": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-web": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "3.19.0",
     "@xmldom/xmldom": "0.9.12",
     "@xyflow/react": "12.12.1",
     "esbuild": "0.28.2",
@@ -120,7 +129,8 @@
     "maplibre-gl": "6.18.0",
     "qrcode-generator": "2.0.4",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "use-resize-observer": "file:dev/mafs-resize"
   },
   "dependencies": {
     "@dagrejs/dagre": "3.1.4",
@@ -161,7 +171,8 @@
       "domutils": "4.1.2"
     },
     "mafs@0.21.0": {
-      "katex": "0.18.10"
+      "katex": "0.18.10",
+      "use-resize-observer": "$use-resize-observer"
     }
   }
 }
