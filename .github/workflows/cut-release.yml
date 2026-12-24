@@ -37,9 +37,7 @@ on:
         type: string
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: read
+  contents: read
 
 concurrency:
   group: cut-release
@@ -47,22 +45,26 @@ concurrency:
 
 jobs:
   cut-release:
+    if: github.repository == 'LiyingjunMax/GameDesignHarness' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || (inputs.mode == 'hotfix' && (startsWith(github.ref, 'refs/heads/hotfix/') || startsWith(github.ref, 'refs/heads/fix/hot-'))))
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
     name: Cut release v${{ inputs.version }} (${{ inputs.mode }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      GH_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN || github.token }}
       HAS_RELEASE_BOT_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN != '' }}
       INPUT_VERSION: ${{ inputs.version }}
       MODE: ${{ inputs.mode }}
       AUTO_PUBLISH: ${{ inputs.auto_publish }}
       INPUT_SOURCE_REF: ${{ inputs.source_ref }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_BOT_TOKEN || github.token }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
       - name: Validate inputs, token requirements, and release base branch
@@ -151,6 +153,7 @@ jobs:
       - name: Check release Milestone gate
         id: milestone
         env:
+          GH_TOKEN: ${{ github.token }}
           TARGET_TAG: ${{ steps.meta.outputs.tag }}
           TARGET_BRANCH: ${{ steps.meta.outputs.branch }}
           BASE_REF: ${{ steps.meta.outputs.base_ref }}
@@ -315,6 +318,10 @@ jobs:
       - name: Commit, push, and open release PR to main
         id: pr
         env:
+          GH_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN || github.token }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
           TARGET_TAG: ${{ steps.meta.outputs.tag }}
           TARGET_BRANCH: ${{ steps.meta.outputs.branch }}
           BASE_SHA: ${{ steps.meta.outputs.base_sha }}
@@ -429,6 +436,10 @@ jobs:
       - name: Auto-merge, publish GitHub Release (not Latest), and open main->dev merge-back PR
         if: inputs.auto_publish
         env:
+          GH_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN || github.token }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
           TARGET_VERSION: ${{ steps.meta.outputs.version }}
           TARGET_TAG: ${{ steps.meta.outputs.tag }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}

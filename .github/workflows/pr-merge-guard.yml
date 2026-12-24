@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
   evaluate-merge-guard:
+    if: github.repository == 'LiyingjunMax/GameDesignHarness' && (github.event_name == 'milestone' || github.event.pull_request.base.repo.full_name == github.repository)
     name: Evaluate merge guard
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -33,9 +34,9 @@ jobs:
       statuses: write
     steps:
       - name: Checkout trusted guard script and dev version
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: dev
+          ref: refs/heads/dev
           fetch-depth: 1
           persist-credentials: false
           sparse-checkout: |
@@ -43,7 +44,7 @@ jobs:
             scripts/check-release-milestone.mjs
           sparse-checkout-cone-mode: false
       - name: Evaluate needs-product-ok and future Milestone guards
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
             const fs = require('node:fs');
