@@ -58,6 +58,13 @@ export const TEAM_ENDPOINTS = new Set([
 
 // Exact endpoints that belong to the computer even though their names carry no prefix.
 export const COMPUTER_ONLY_ENDPOINTS = new Set([
+  // The local project UI reads membership and changes scope. Moving members
+  // can cancel cross-project work. Paired devices have no project access grant.
+  'projects-list',
+  'project-save',
+  'project-delete',
+  'project-assign',
+  'project-reorder',
   // Opens the native folder chooser on the computer.
   'folder-pick',
   // Opens the computer's external browser for the ChatGPT sign-in flow.

@@ -99,6 +99,7 @@
     "remark-gfm": "4.0.1",
     "remark-math": "6.0.0",
     "tar": "8.2.0",
+    "use-resize-observer": "file:../ds-bot/dev/mafs-resize",
     "vite": "8.3.8",
     "yauzl": "3.4.0"
   },
@@ -124,8 +125,9 @@
     "electron-updater": {
       "semver@7.7.4": "7.8.6"
     },
-    "mafs": {
-      "katex": "$katex"
+    "mafs@0.21.0": {
+      "katex": "$katex",
+      "use-resize-observer": "$use-resize-observer"
     },
     "micromark-extension-math": {
       "katex": "$katex"
@@ -137,5 +139,8 @@
   },
   "optionalDependencies": {
     "@deepseek-ai/dsh-experimental-cua-macos": "0.2.2-rc.5"
-  }
+  },
+  "workspaces": [
+    "engine"
+  ]
 }

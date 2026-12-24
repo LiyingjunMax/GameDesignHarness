@@ -342,6 +342,7 @@ export function createOwnPrimitivesPlugin(paths = {}) {
   const resolvedBare = normalizeTargetMap(paths.appResolved ?? appResolved, sep)
   const scopedLazy = normalizeTargetMap(paths.scopedLazyAliases ?? SCOPED_LAZY_ALIASES, sep)
   const uiLazy = normalizeTargetMap(paths.uiLazyAliases ?? UI_LAZY_ALIASES, sep)
+  const reactBindings = `${appUiSrcDir}/react-bindings.js`
   const anserShimId = `${shimsPath}?anser`
 
   return {
@@ -353,6 +354,10 @@ export function createOwnPrimitivesPlugin(paths = {}) {
       const fromClient = imp.includes('/ds-bot/src/client/')
       const fromUi = imp.startsWith(`${appUiSrcDir}/`) && !imp.startsWith(`${appUiSrcDir}/lazy-client/`)
       const impDir = parentDirOf(imp)
+      // Give desktop views minifiable bindings. Keep the original React namespace
+      // for third-party plugins and resolve the bindings module itself normally.
+      if (norm === 'react' && (fromClient || fromUi)
+        && imp !== reactBindings && imp !== `${appUiSrcDir}/dsh-client-bridge.js`) return reactBindings
       if ((norm === './dsh-primitives.js' && fromClient)
         || norm.endsWith('/ds-bot/src/client/dsh-primitives.js')) return primitivesPath
       if ((norm === './settings-entry.js' && fromClient)
