@@ -1,6 +1,7 @@
+import { connectorSocketCheck, socketDirIn } from './grok-socket-fixture.js'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -221,11 +222,14 @@ test('parseGrokJsonOutput and classifyGrokError handle envelopes, nulls, plain J
   assert.equal(classifyGrokError({ timedOut: true }).code, 'x/timeout')
 })
 
-test('runGrokHeadless isolates temp cwd, pins GROK_HOME/GROK_AUTH_PATH inside the connector namespace, passes an isolated --leader-socket, denies MCP/local tools, preserves launch options, and falls back on legacy flags', async () => {
+test('runGrokHeadless isolates temp cwd, pins GROK_HOME/GROK_AUTH_PATH inside the connector namespace, passes an isolated --leader-socket, denies MCP/local tools, preserves launch options, and falls back on legacy flags', async (t) => {
   const seen = []
   let tempDirSeen = null
   const personalGrokHome = join(tmpdir(), 'personal-grok-home-fixture')
   const connectorGrokHome = mkdtempSync(join(tmpdir(), 'dsb-x-connector-home-'))
+  t.after(() => rmSync(connectorGrokHome, { recursive: true, force: true, maxRetries: 5 }))
+  const socket = connectorLeaderSocket(connectorGrokHome)
+  const secureSocketDir = connectorSocketCheck(connectorGrokHome, socket)
   const result = await runGrokHeadless({
     executable: '/usr/local/bin/grok',
     version: '1.0.106',
@@ -233,6 +237,7 @@ test('runGrokHeadless isolates temp cwd, pins GROK_HOME/GROK_AUTH_PATH inside th
     schema: { type: 'object' },
     model: 'grok-4.7',
     grokHome: connectorGrokHome,
+    secureSocketDir,
     // Even if the ambient env carries the personal CLI credential locations,
     // they must never reach the child.
     env: { PATH: '/usr/bin', GROK_HOME: personalGrokHome, GROK_AUTH_PATH: join(personalGrokHome, 'auth.json'), DEEPSEEK_API_KEY: 'secret-must-drop' },
@@ -289,7 +294,7 @@ test('runGrokHeadless isolates temp cwd, pins GROK_HOME/GROK_AUTH_PATH inside th
 
   // Every invocation — including the legacy-flag retry — pins the connector's
   // own isolated leader socket instead of the shared ~/.grok/leader.sock.
-  const socket = connectorLeaderSocket(connectorGrokHome)
+  const checkedDir = socketDirIn(connectorGrokHome, socket.dir)
   for (const call of seen) {
     const socketAt = call.args.indexOf('--leader-socket')
     assert.ok(socketAt >= 0, 'every invocation must pass --leader-socket')
@@ -305,6 +310,7 @@ test('runGrokHeadless isolates temp cwd, pins GROK_HOME/GROK_AUTH_PATH inside th
       version: '1.0.106',
       prompt: 'search x',
       grokHome: connectorGrokHome,
+      secureSocketDir,
       launch: (file, args) => ({ file, args }),
       runCommand: async () => {
         unrelatedCalls += 1
@@ -366,15 +372,15 @@ test('runGrokHeadless isolates temp cwd, pins GROK_HOME/GROK_AUTH_PATH inside th
 
   // The real socket folder is created with owner-only permissions and the
   // derived socket path is deterministic per connector GROK_HOME.
-  assert.equal(lstatSync(socket.dir).isDirectory(), true)
+  assert.equal(lstatSync(checkedDir).isDirectory(), true)
   if (process.platform !== 'win32') {
-    assert.equal((lstatSync(socket.dir).mode & 0o777) & 0o077, 0, 'socket dir carries no group/other bits')
+    assert.equal((lstatSync(checkedDir).mode & 0o777) & 0o077, 0, 'socket dir carries no group/other bits')
+    chmodSync(checkedDir, 0o750)
+    assert.throws(() => secureSocketDir(socket.dir), /accessible to group or others/)
   }
   assert.deepEqual(connectorLeaderSocket(connectorGrokHome), socket)
   assert.notDeepEqual(connectorLeaderSocket(join(connectorGrokHome, 'other')), socket)
   assert.equal(buildGrokArgs({ prompt: 'p', legacy: true }).includes('--json-schema'), false)
-  rmSync(connectorGrokHome, { recursive: true, force: true, maxRetries: 5 })
-  rmSync(socket.dir, { recursive: true, force: true, maxRetries: 5 })
 })
 
 test('probeGrokCli unpacks real probeVersion { ok, version } contract, rejects non-executable ok:false, and forwards custom env', async () => {
@@ -923,7 +929,6 @@ test('startGrokLogin parses device code output, completes on exit 0, supports ca
   const personalGrok = join(tmpdir(), 'personal-grok-never-touched')
   t.after(() => {
     rmSync(loginHome, { recursive: true, force: true, maxRetries: 5 })
-    rmSync(connectorLeaderSocket(loginHome).dir, { recursive: true, force: true, maxRetries: 5 })
   })
   const fakeChild = Object.assign(new EventEmitter(), {
     pid: 0,
@@ -940,6 +945,7 @@ test('startGrokLogin parses device code output, completes on exit 0, supports ca
     executable: '/usr/local/bin/grok',
     version: '1.0.106',
     grokHome: loginHome,
+    secureSocketDir: connectorSocketCheck(loginHome, connectorLeaderSocket(loginHome)),
     // Even when the ambient env carries personal Grok CLI locations, the
     // login child must never inherit them.
     env: { GROK_HOME: personalGrok, GROK_AUTH_PATH: join(personalGrok, 'auth.json') },
@@ -1828,8 +1834,11 @@ test('X connector auto-install and device sign-in completion fail closed when th
   assert.equal(alreadyRt.teamTools.find(d => d.name === 'x_search_posts'), undefined)
 })
 
-test('runGrokHeadless does not double-execute the legacy retry when a binary rejects --leader-socket', async () => {
+test('runGrokHeadless does not double-execute the legacy retry when a binary rejects --leader-socket', async (t) => {
   const connectorGrokHome = mkdtempSync(join(tmpdir(), 'dsb-x-connector-home-'))
+  t.after(() => rmSync(connectorGrokHome, { recursive: true, force: true, maxRetries: 5 }))
+  const socket = connectorLeaderSocket(connectorGrokHome)
+  const secureSocketDir = connectorSocketCheck(connectorGrokHome, socket)
   let spawns = 0
   await assert.rejects(
     () => runGrokHeadless({
@@ -1837,6 +1846,7 @@ test('runGrokHeadless does not double-execute the legacy retry when a binary rej
       version: '1.0.106',
       prompt: 'search x',
       grokHome: connectorGrokHome,
+      secureSocketDir,
       launch: (file, args) => ({ file, args }),
       runCommand: async () => {
         spawns += 1
@@ -1846,5 +1856,4 @@ test('runGrokHeadless does not double-execute the legacy retry when a binary rej
     /leader-socket/,
   )
   assert.equal(spawns, 1, 'a --leader-socket rejection fails once instead of pointlessly re-running the same flags')
-  rmSync(connectorGrokHome, { recursive: true, force: true, maxRetries: 5 })
 })

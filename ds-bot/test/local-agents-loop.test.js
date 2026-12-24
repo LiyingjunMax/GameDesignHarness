@@ -1,10 +1,12 @@
 // A real DSH agent turn through the local-agent adapter: the loop, its tool
 // dispatch and its steering deliver to the fake ACP CLI, not stubs.
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { after, test } from 'node:test'
+import { constants, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import fsPromises from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import { LocalAttachmentStore } from '@deepseek-ai/dsh-attachment-local'
@@ -26,6 +28,9 @@ const CLAUDE_FIXTURE = fileURLToPath(new URL('./fixtures/fake-claude.mjs', impor
 const CODEX_FIXTURE = fileURLToPath(new URL('./fixtures/fake-codex.mjs', import.meta.url))
 const TEAM = ['message_bot', 'approve_agent_action']
 
+const adapterRoot = mkdtempSync(join(tmpdir(), 'dsb-adapter-'))
+after(() => rmSync(adapterRoot, { recursive: true, force: true, maxRetries: 5 }))
+
 function makeAdapter(ctx, records = {}, { args = [], ...deps } = {}) {
   return new LocalAgentAdapter({
     rt: { warn: () => {}, ctx },
@@ -35,8 +40,8 @@ function makeAdapter(ctx, records = {}, { args = [], ...deps } = {}) {
     record: sessionId => records[sessionId],
     saveRecord: (sessionId, record) => { records[sessionId] = record },
     presetFor: () => 'workspace-write',
-    cwdFor: async () => mkdtempSync(join(tmpdir(), 'dsb-cwd-')),
-    probeCwd: () => mkdtempSync(join(tmpdir(), 'dsb-probe-')),
+    cwdFor: async () => mkdtempSync(join(adapterRoot, 'cwd-')),
+    probeCwd: () => mkdtempSync(join(adapterRoot, 'probe-')),
     toolsFor: options => (options.tools ?? []).filter(tool => TEAM.includes(tool.name)),
     ...deps,
   })
@@ -211,13 +216,29 @@ test('a permission prompt reaches the approval service and fails closed', async 
 })
 
 test('user image saved in LocalAttachmentStore reaches the local agent through the real loop', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'dsb-att-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const root = mkdtempSync(join(resolve(tmpdir()), 'dsb-att-'))
+  const home = join(root, 'attachment home')
+  t.after(() => rmSync(root, { recursive: true, force: true }))
   const { ctx, agent, adapter } = await boot({ attachmentsHome: home })
   t.after(async () => { await adapter.dispose(); await ctx.fiber.dispose() })
 
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64')
-  const ref = await ctx.get('attachments').saveImage({ mediaType: 'image/png', data: png, name: 'image.png' })
+  // LocalAttachmentStore syncs every ancestor up to the filesystem root.
+  // Model the fixture root as that boundary for directory sync only. Use
+  // real handles, writes and syncs, including every directory inside it.
+  const ancestors = new Set()
+  for (let dir = dirname(root); !ancestors.has(dir); dir = dirname(dir)) ancestors.add(dir)
+  const { open } = fsPromises
+  const hook = t.mock.method(fsPromises, 'open', (path, flags, ...args) =>
+    open(flags === constants.O_RDONLY && ancestors.has(path) ? root : path, flags, ...args))
+  let ref
+  try {
+    syncBuiltinESMExports()
+    ref = await ctx.get('attachments').saveImage({ mediaType: 'image/png', data: png, name: 'image.png' })
+  } finally {
+    hook.mock.restore()
+    syncBuiltinESMExports()
+  }
   const stored = await ctx.get('attachments').readImage(ref)
   const expectedBase64 = Buffer.from(stored.data).toString('base64')
 
