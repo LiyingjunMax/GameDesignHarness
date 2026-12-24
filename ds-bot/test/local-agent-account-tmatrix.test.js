@@ -747,11 +747,14 @@ test('T2: past the display linger, the run whose direct child never died stays f
 // credential and exits 0. The descendant must still be alive afterwards:
 // nothing in the cleanup scans or kills what it cannot attribute.
 
-test('no-misfire: a detached stray descendant of the login survives the completion untouched', { skip: process.platform !== 'win32' ? 'the detached-stray shape is the Windows attribution boundary; POSIX exercises its managed process group instead' : false }, async (t) => {
+test('no-misfire: a detached stray descendant of the login survives the completion untouched', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'dsb-nomisfire-'))
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 8 }))
-  const shim = writeCliShim(root, 'stubborn-cli', STUBBORN_TREE)
   const marker = join(root, 'tree-marker.log')
+  t.after(async () => {
+    await sweepMarkerPids(marker)
+    rmSync(root, { recursive: true, force: true, maxRetries: 8 })
+  })
+  const shim = writeCliShim(root, 'stubborn-cli', STUBBORN_TREE)
   const { manager, root: mgrRoot } = setupManager(t, 'codex', {
     specEnv: {
       STUBBORN_TREE_MARKER: marker,
@@ -762,7 +765,6 @@ test('no-misfire: a detached stray descendant of the login survives the completi
     },
     spawnCommand: (exe, args, opts) => spawnAgent(shim, [], opts),
   })
-  t.after(async () => { await sweepMarkerPids(marker) })
   await manager.beginLogin(BASE.codex)
   const pids = await until(() => {
     const lines = markerLines(marker)
@@ -770,6 +772,10 @@ test('no-misfire: a detached stray descendant of the login survives the completi
     const descendant = lines.find(line => line.event === 'descendant')?.pid
     return leader !== undefined && descendant !== undefined ? { leader, descendant } : null
   }, 6000, 'the leader and its detached stray')
+  if (process.platform !== 'win32') {
+    // Signal zero probes the descendant's own group without sending a signal.
+    assert.equal(process.kill(-pids.descendant, 0), true)
+  }
   await until(async () => {
     const status = flatOf(await manager.loginStatus(BASE.codex))
     return status.state === 'waiting' ? true : null
@@ -786,7 +792,6 @@ test('no-misfire: a detached stray descendant of the login survives the completi
   assert.equal(final.state, 'complete', `the login completes normally (got '${final.state}')`)
   assert.equal(pidAlive(pids.descendant), true,
     `no-misfire: the detached stray (pid ${pids.descendant}) was killed by the login cleanup — a browser or helper the login does not own must never be scanned down or terminated; only the direct child and the managed POSIX group belong to the round`)
-  await sweepMarkerPids(marker)
 })
 
 // ---------------------------------------------------------------------------

@@ -40,10 +40,10 @@ if (role === 'descendant') {
   // taskkill /T's tree entirely AND survives the console teardown that kills a
   // non-detached child when its leader exits. Only that combination lets the
   // Windows leader-first regression shape exist at all: leader dead, descendant
-  // alive, and no tree primitive left that could ever reach it. POSIX keeps the
-  // non-detached same-group descendant — the process-group proof already
-  // carries that half.
-  const detachedDescendant = process.platform === 'win32' && process.env.STUBBORN_DETACHED_DESCENDANT === '1'
+  // alive, and no tree primitive left that could ever reach it.
+  // On POSIX the opt-in creates a separate group outside the login's group.
+  // Other tests still exercise a stubborn descendant in the managed group.
+  const detachedDescendant = process.env.STUBBORN_DETACHED_DESCENDANT === '1'
   const child = spawn(process.execPath, [SELF], {
     env: { ...process.env, STUBBORN_ROLE: 'descendant' },
     stdio: 'ignore',

@@ -45,18 +45,27 @@ test('a synchronous replacement gives up with the busy error after five attempts
   assert.deepEqual(wait.mock.calls.map(call => call.arguments[3]), [20, 40, 60, 80])
 })
 
-test('replaces a file that another program holds open for a moment', { skip: process.platform !== 'win32' && 'only Windows refuses it' }, async (t) => {
+test('replaces a file that another program holds open for a moment', async (t) => {
   const dir = folder(t)
   const path = join(dir, 'state.json')
   writeFileSync(path, 'old')
   writeFileSync(`${path}.tmp`, 'new')
   const reader = openSync(path, 'r')
-  setTimeout(() => { closeSync(reader) }, 60)
-  await replaceFile(`${path}.tmp`, path)
+  if (process.platform === 'win32') {
+    setTimeout(() => { closeSync(reader) }, 60)
+    await replaceFile(`${path}.tmp`, path)
+  } else {
+    try {
+      await replaceFile(`${path}.tmp`, path)
+      assert.equal(readFileSync(reader, 'utf8'), 'old')
+    } finally {
+      closeSync(reader)
+    }
+  }
   assert.equal(readFileSync(path, 'utf8'), 'new')
 })
 
-test('stops trying when the check before a new try throws, and leaves the file as it was', { skip: process.platform !== 'win32' && 'only Windows refuses it' }, async (t) => {
+test('stops trying when the check before a new try throws, and leaves the file as it was', async (t) => {
   const dir = folder(t)
   const path = join(dir, 'state.json')
   writeFileSync(path, 'old')
@@ -69,6 +78,26 @@ test('stops trying when the check before a new try throws, and leaves the file a
     closeSync(reader)
   }
   assert.equal(readFileSync(path, 'utf8'), 'old')
+  assert.equal(readFileSync(`${path}.tmp`, 'utf8'), 'new')
+})
+
+// The open-reader test loses the lock before the first attempt. Exercise
+// the second check too, without relying on a particular OS sharing mode.
+test('a lost lock after a busy rename prevents a second write', async (t) => {
+  const dir = folder(t)
+  const path = join(dir, 'state.json')
+  writeFileSync(path, 'old')
+  writeFileSync(`${path}.tmp`, 'new')
+  const attempts = busyRename(t, dir)
+  const lost = new Error('lost the lock')
+  let checks = 0
+  await assert.rejects(replaceFile(`${path}.tmp`, path, () => {
+    if (++checks === 2) throw lost
+  }, { sync: true }), lost)
+  assert.equal(checks, 2)
+  assert.equal(attempts(), 1)
+  assert.equal(readFileSync(path, 'utf8'), 'old')
+  assert.equal(readFileSync(`${path}.tmp`, 'utf8'), 'new')
 })
 
 test('gives up at once on an error that waiting does not fix', async (t) => {
