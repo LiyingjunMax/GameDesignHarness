@@ -1116,6 +1116,14 @@ test('PR #3128 R19 P1-2: transient EIO during cold orphan reconstruction retains
   const allCopies = (events, needle) => events.reduce((n, ev) => n + copiesOf(textOf(ev.data), needle), 0)
   const roomInputs = events => events.filter(e => e.type === 'user/message' && e.data?.source?.role === 'room')
 
+  // Release blocked writes before the hosts shut down, even on assertion failure.
+  const releaseWarmReconstruct = Promise.withResolvers()
+  const releaseColdWrite = Promise.withResolvers()
+  t.after(() => {
+    releaseWarmReconstruct.resolve()
+    releaseColdWrite.resolve()
+  })
+
   const { host, room, sid, agent, round, writer } = await setupActiveGroupForR6(t)
   const book = `group-${room.id}`
   const rid = randomUUID()
@@ -1126,7 +1134,6 @@ test('PR #3128 R19 P1-2: transient EIO during cold orphan reconstruction retains
   const firstAppendEntered = Promise.withResolvers()
   const releaseFirstAppend = Promise.withResolvers()
   const warmReconstructEntered = Promise.withResolvers()
-  const releaseWarmReconstruct = Promise.withResolvers()
   let warmPendingCount = 0
   let coldBaseDir = ''
   let coldDiskDown = true
@@ -1147,6 +1154,7 @@ test('PR #3128 R19 P1-2: transient EIO during cold orphan reconstruction retains
           await releaseWarmReconstruct.promise
         }
       } else if (coldBaseDir !== '' && path.startsWith(coldBaseDir + sep)) {
+        if (coldAttempts === 0) await releaseColdWrite.promise
         coldAttempts += 1
         if (coldDiskDown) {
           coldFailures += 1
@@ -1181,7 +1189,6 @@ test('PR #3128 R19 P1-2: transient EIO during cold orphan reconstruction retains
   })
   t.after(() => {
     releaseFirstAppend.resolve()
-    releaseWarmReconstruct.resolve()
     releaseMaint.resolve()
     failA.resolve()
     host.holdGate.resolve()
@@ -1210,8 +1217,15 @@ test('PR #3128 R19 P1-2: transient EIO during cold orphan reconstruction retains
   coldBaseDir = host.snapshotCrashDisk()
   const cold = await createRealDshWebHost(t, { baseDir: coldBaseDir })
   await cold.root.sessionController.resolveAgent(sid)
-  await cold.rt.adoptLiveWork({ lazy: true })
-  await cold.rt.ledger.flush().catch(() => {})
+  // Join startup while its first reconstruction is still in flight.
+  const adoption = cold.rt.adoptLiveWork({ lazy: true })
+  releaseColdWrite.resolve()
+  await adoption
+  // A ledger flush only drains queued writes, not the next backoff timer.
+  // Keep the disk down through a retry and share the original recovery budget.
+  const deadline = Date.now() + 8000
+  await settle(() => coldFailures >= 2, 8000, () => `cold retry did not run: ${coldFailures} failures`)
+  await cold.rt.ledger.flush()
   assert.ok(coldFailures >= 2, `expected transient cold failures >= 2, got ${coldFailures}`)
   assert.equal(cold.rt.ledger.records(book).filter(r => r.rpcId === rid && r.dispatch === 'pending').length, 0)
 
@@ -1221,7 +1235,7 @@ test('PR #3128 R19 P1-2: transient EIO during cold orphan reconstruction retains
     coldAttempts - coldFailures >= 1
     && !cold.rt.roomActive(room.id)
     && cold.rt.roomOf(room.id).sessions[writer.id] !== undefined
-  ), 8000, 'cold host did not spontaneously reconstruct and dispatch after disk healed')
+  ), deadline - Date.now(), 'cold host did not spontaneously reconstruct and dispatch after disk healed')
 
   const coldWriterSid = cold.rt.roomOf(room.id).sessions[writer.id]
   const coldWriter = cold.root.get('agents')?.get(coldWriterSid)
