@@ -819,14 +819,56 @@ test('forwarded requests time out stalled TLS handshakes and optional headersTim
   }
 })
 
+test('client cancellation during TLS handshake closes the sole upstream connection', { timeout: 5000 }, async t => {
+  // Observe the real handoff while the peer deliberately withholds ServerHello.
+  const adopt = t.mock.method(http.ClientRequest.prototype, 'onSocket')
+  const hello = Promise.withResolvers()
+  const closed = Promise.withResolvers()
+  let connections = 0
+  const silent = net.createServer(socket => {
+    connections++
+    socket.once('data', () => hello.resolve())
+    socket.once('close', () => closed.resolve())
+    socket.on('error', () => {})
+    socket.resume()
+  })
+  const port = await listen(silent)
+  const bridge = await createProxyBridge({
+    getPrefs: () => ({ mode: 'direct', url: '', bypass: '' }),
+    allowLoopbackTargets: true,
+    timeoutMs: 10000,
+  })
+  const { username, password } = new URL(bridge.proxyUrl)
+  const client = http.get({
+    host: '127.0.0.1', port: bridge.port, path: `https://127.0.0.1:${port}/cancel`,
+    headers: { 'proxy-authorization': 'Basic ' + Buffer.from(username + ':' + password).toString('base64') },
+  })
+  client.on('error', err => hello.reject(err))
+  try {
+    await hello.promise
+    client.destroy()
+    await closed.promise
+    assert.equal(connections, 1)
+    assert.ok(adopt.mock.calls.some(call => call.this === client))
+    assert.ok(!adopt.mock.calls.some(call => call.arguments[0]?.encrypted),
+      'HTTP must not adopt a TLS socket before verification')
+  } finally {
+    client.destroy()
+    await bridge.close()
+    await closeServer(silent)
+  }
+})
+
 test('forwarded https:// to a trusted IP-literal target verifies IP SAN without SNI over a single upstream connection', async () => {
   // Node snapshots NODE_EXTRA_CA_CERTS at process start, so spin up a minimal child process
   // trusting the self-signed 127.0.0.1 fixture cert to verify the positive TLS forwarding path
   // end to end (single connection, IP SAN check via tlsTargetOptions, no IP SNI per RFC 6066).
   let serverConnections = 0
+  let requests = 0
   let seenServername
   const { key, cert } = createSelfSignedLoopbackCert()
   const tlsTarget = https.createServer({ key, cert }, (req, res) => {
+    requests++
     seenServername = req.socket.servername
     res.writeHead(200, { 'content-type': 'text/plain' })
     res.end(`tls-ok:${req.url}`)
@@ -844,7 +886,7 @@ test('forwarded https:// to a trusted IP-literal target verifies IP SAN without 
       "import http from 'node:http'",
       `import { createProxyBridge } from ${JSON.stringify(bridgeModuleUrl)}`,
       'const bridge = await createProxyBridge({',
-      "  getPrefs: () => ({ mode: 'direct', url: '', bypass: '' }),",
+      "  getPrefs: () => ({ mode: process.argv[2] ? 'custom' : 'direct', url: process.argv[2] || '', bypass: '' }),",
       "  resolveSystemProxy: async () => 'DIRECT',",
       "  getEnvProxy: () => ({ http: null, https: null, noProxy: '' }),",
       '  allowLoopbackTargets: true,',
@@ -875,9 +917,25 @@ test('forwarded https:// to a trusted IP-literal target verifies IP SAN without 
       timeout: 10_000,
     })
     const result = JSON.parse(stdout)
+    assert.equal(requests, 1)
     assert.deepEqual(result, { status: 200, body: 'tls-ok:/verified-ip' })
     assert.equal(serverConnections, 1, 'positive HTTPS forwarding must open exactly 1 TCP connection')
     assert.equal(Boolean(seenServername), false, 'IP literal target must not emit TLS SNI (RFC 6066)')
+
+    const proxy = await createMockHttpProxy()
+    try {
+      const tunnel = await execFileAsync(process.execPath, [scriptPath, `http://127.0.0.1:${proxy.port}`], {
+        env: { ...process.env, NODE_EXTRA_CA_CERTS: caPath },
+        timeout: 10_000,
+      })
+      assert.deepEqual(JSON.parse(tunnel.stdout), result)
+      assert.deepEqual(proxy.seen.connect, [`127.0.0.1:${tlsPort}`])
+      assert.equal(requests, 2)
+      assert.equal(serverConnections, 2)
+      assert.equal(Boolean(seenServername), false)
+    } finally {
+      await proxy.close()
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
     await closeServer(tlsTarget)
