@@ -54,15 +54,21 @@ test('start.ps1 assigns and resolves the default data root in the body', () => {
   assert.match(body, /\$DataRoot\s*=\s*\[IO\.Path\]::GetFullPath\(\$DataRoot\)/)
 })
 
-const powershell = ['pwsh', 'powershell'].find(command => spawnSync(command, ['-NoProfile', '-Command', 'exit 0']).status === 0)
-test('start.ps1 parses with PowerShell when available', { skip: powershell === undefined ? 'PowerShell is not installed' : false }, () => {
-  const result = spawnSync(powershell, ['-NoProfile', '-Command', [
-    '$tokens = $null',
-    '$errors = $null',
-    '[void][System.Management.Automation.Language.Parser]::ParseFile($env:START_PS1, [ref]$tokens, [ref]$errors)',
-    'if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }',
-  ].join('; ')], { env: { ...process.env, START_PS1: scriptPath }, encoding: 'utf8' })
-  assert.equal(result.status, 0, result.stderr || result.stdout)
+test('start.ps1 parses with PowerShell when available', (t) => {
+  for (const powershell of ['pwsh', 'powershell']) {
+    const result = spawnSync(powershell, ['-NoProfile', '-Command', [
+      '$tokens = $null',
+      '$errors = $null',
+      '[void][System.Management.Automation.Language.Parser]::ParseFile($env:START_PS1, [ref]$tokens, [ref]$errors)',
+      'if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }',
+    ].join('; ')], { env: { ...process.env, START_PS1: scriptPath }, encoding: 'utf8' })
+    // Only absence allows fallback. A broken installation must fail the test.
+    if (result.error?.code === 'ENOENT') continue
+    assert.ifError(result.error)
+    assert.equal(result.status, 0, result.stderr || result.stdout)
+    return
+  }
+  t.skip('PowerShell is not installed')
 })
 
 test('start.ps1 installs link dependencies before building the plugin', () => {

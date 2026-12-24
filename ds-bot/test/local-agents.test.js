@@ -4494,7 +4494,7 @@ test('AcpEngine cwdPerProcess retires workers when concurrent opens fail after f
   await waitExited(childC)
 })
 
-test('desktop CLI sign-in errors include the executable used by each running engine', { skip: process.platform !== 'win32' }, async (t) => {
+test('desktop CLI sign-in errors show the platform command for each running engine', async (t) => {
   // The test engines start the fake CLI scripts with Node.
   await refreshSearchDirs({ force: true, scanBundled: () => ({ claude: process.execPath, codex: process.execPath }) })
   t.after(() => refreshSearchDirs({ force: true, scanBundled: () => ({}) }))
@@ -4502,7 +4502,9 @@ test('desktop CLI sign-in errors include the executable used by each running eng
   t.after(() => adapter.dispose())
   for (const [provider, driver, suffix] of [['local-claude-code', ClaudeEngine, ''], ['local-codex-cli', CodexEngine, ' login']]) {
     t.mock.method(driver.prototype, 'prompt', () => { throw new Error('Login required') })
-    const command = `& '${process.execPath.replaceAll("'", "''")}'${suffix}`
+    const command = process.platform === 'win32'
+      ? `& '${process.execPath.replaceAll("'", "''")}'${suffix}`
+      : driver === ClaudeEngine ? 'claude' : 'codex login'
     await assert.rejects(collect(adapter.stream(options(provider, [user('m1', 'hello')], { provider }))), err => {
       assert.equal(err.code, 'LOCAL_AGENT_SIGNIN')
       assert.ok(err.message.includes(`Sign in with: ${command}.`), err.message)
