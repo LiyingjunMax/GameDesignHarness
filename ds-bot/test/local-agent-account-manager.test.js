@@ -3,6 +3,7 @@
 // They do not wait for channel endpoint wiring, do not read real credentials,
 // and do not use network or a paid API.
 import assert from 'node:assert/strict'
+import { localizeGrokSocket } from './grok-socket-fixture.js'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -92,6 +93,7 @@ function setupManager(t, kind, { profiles = [], specEnv = {}, invalidate = [] } 
     // engineOf returns the shared ENGINES entry for a base route; cloning keeps
     // one test's knobs out of every later spec built from the same module.
     const spec = { ...found }
+    localizeGrokSocket(spec, root)
     spec.env = { ...found.env, ...specEnv }
     if (spec.profile === true && spec.profileDir) {
       mkdirSync(spec.profileDir, { recursive: true })

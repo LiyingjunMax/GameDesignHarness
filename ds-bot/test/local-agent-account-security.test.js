@@ -19,6 +19,7 @@
 //   5  Grok named-account capability is fail-closed without version evidence;
 //      an unsafe leader-socket directory is refused consistently.
 import assert from 'node:assert/strict'
+import { localizeGrokSocket } from './grok-socket-fixture.js'
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -157,6 +158,7 @@ function setupManager(t, kind, { profiles = [], specEnv = {}, invalidate = [], l
     const found = engineOf(route, [], profiles, { home })
     if (found === undefined) return undefined
     const spec = { ...found }
+    localizeGrokSocket(spec, root)
     spec.env = { ...found.env, ...specEnv }
     if (spec.profile === true && spec.profileDir) {
       mkdirSync(spec.profileDir, { recursive: true })
@@ -389,6 +391,7 @@ test('finding 2: the ACP engine of a named Grok route spawns without GROK_AUTH_P
   const profiles = [{ id: 'work', baseRoute: BASE.grok, name: 'Work' }]
   const found = engineOf(`${BASE.grok}@work`, [], profiles, { home })
   assert.ok(found, 'the grok profile spec resolves')
+  localizeGrokSocket(found, root)
   const spec = { ...found, command: shim, commands: [shim], args: [] }
   const { AcpEngine } = await import('../src/host/local-agents/acp.js')
   const engine = new AcpEngine(`${BASE.grok}@work`, spec, { findExecutable: () => shim })
@@ -739,13 +742,14 @@ test('finding 5: a symlinked leader socket directory is refused on platforms wit
   const spec = engineOf(`${BASE.grok}@work`, [], profiles, { home })
   const outside = mkdtempSync(join(tmpdir(), 'dsb-acctsec-outside-'))
   t.after(() => rmSync(outside, { recursive: true, force: true, maxRetries: 8 }))
-  rmSync(spec.socketDir, { recursive: true, force: true })
+  localizeGrokSocket(spec, home)
   symlinkSync(outside, spec.socketDir, 'dir')
 
   const { AcpEngine } = await import('../src/host/local-agents/acp.js')
   const engine = new AcpEngine(`${BASE.grok}@work`, { ...spec, command: process.execPath, commands: [process.execPath], args: [FIXTURE('echo-acp-pid.mjs')] }, { findExecutable: () => process.execPath })
   const acpStart = await engine.ensure().then(() => ({ ok: true }), error => ({ error }))
   assert.equal(acpStart.ok, undefined, 'ACP must refuse a socket directory that is a symlink')
+  assert.match(acpStart.error.message, /not a plain directory/)
   await engine.close?.().catch(() => {})
 })
 

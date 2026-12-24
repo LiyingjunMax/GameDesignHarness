@@ -157,10 +157,11 @@ test('#2406: npx is probed against the augmented PATH, not just the sparse launc
     chmodSync(join(homebrewBin, 'npx'), 0o755)
     writeFileSync(join(homebrewBin, 'npx.cmd'), '@echo off\r\n')
 
-    const sparsePath = ['/usr/bin', '/bin'].join(delimiter)
+    const sparsePath = join(dir, 'empty bin')
+    mkdirSync(sparsePath)
     const resolved = resolveMcpPresetCommand(
       { transport: 'stdio', packageSpec: 'chrome-devtools-mcp@latest', args: [] },
-      { env: { PATH: sparsePath }, extraPathDirs: [homebrewBin] },
+      { env: { PATH: sparsePath }, packageManager: null, pnpmPath: null, extraPathDirs: [homebrewBin] },
     )
     assert.equal(resolved.command, process.platform === 'win32' ? 'npx.cmd' : 'npx',
       'npx living in the augmented dirs resolves even when the sparse parent PATH misses it')
@@ -169,7 +170,7 @@ test('#2406: npx is probed against the augmented PATH, not just the sparse launc
     // the resolution above came from the extra dirs rather than ambient machine state.
     assert.throws(() => resolveMcpPresetCommand(
       { transport: 'stdio', packageSpec: 'chrome-devtools-mcp@latest', args: [] },
-      { env: { PATH: sparsePath }, extraPathDirs: [] },
+      { env: { PATH: sparsePath }, packageManager: null, pnpmPath: null, extraPathDirs: [] },
     ), /Neither npx nor pnpm/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -184,19 +185,20 @@ test('#2406: the child env always carries the augmented PATH for every runner sh
     writeFileSync(join(nodeBin, 'npx'), '#!/bin/sh\n')
     chmodSync(join(nodeBin, 'npx'), 0o755)
     writeFileSync(join(nodeBin, 'npx.cmd'), '@echo off\r\n')
-    const sparsePath = ['/usr/bin', '/bin'].join(delimiter)
+    const sparsePath = join(dir, 'empty bin')
+    mkdirSync(sparsePath)
     const env = { PATH: sparsePath }
     const extras = [nodeBin]
 
     // npx runner
     const viaNpx = resolveMcpPresetCommand(
       { transport: 'stdio', packageSpec: 'chrome-devtools-mcp@latest', args: [] },
-      { env, extraPathDirs: extras },
+      { env, packageManager: null, pnpmPath: null, extraPathDirs: extras },
     )
     const npxPathEntry = Object.entries(viaNpx.env ?? {}).find(([k]) => k.toUpperCase() === 'PATH')
     assert.ok(npxPathEntry, 'npx runner env carries PATH')
     assert.ok(npxPathEntry[1].split(delimiter).includes(nodeBin), 'child PATH includes the node bin dir')
-    assert.equal(npxPathEntry[1].split(delimiter)[0], '/usr/bin', 'parent PATH order is preserved first')
+    assert.equal(npxPathEntry[1].split(delimiter)[0], sparsePath, 'parent PATH order is preserved first')
 
     // explicit custom command (the user's workaround shape) also receives the augmented PATH
     const viaCommand = resolveMcpPresetCommand(
