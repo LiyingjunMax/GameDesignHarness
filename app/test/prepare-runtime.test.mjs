@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { parsePrimaryRuntime, workspaceDependencyPaths } from '@deepseek-ai/dsh-tool-workspace-dependencies'
-import { downloadArchive, primaryRuntimeManifest, runtimeReusable, runtimeTarget } from '../scripts/prepare-runtime.mjs'
+import { strToU8, zipSync } from 'fflate'
+import { downloadArchive, primaryRuntimeManifest, runtimeReusable, runtimeTarget, unpackNodeRuntime, unpackPrimaryRuntimeWheel } from '../scripts/prepare-runtime.mjs'
 
 /** An answer the download can read, standing in for fetch's Response. */
 function answer(status, body = '') {
@@ -154,5 +155,67 @@ describe('runtimeReusable', () => {
     assert.equal(runtimeReusable(output, manifest), true)
     writeFileSync(join(root, 'runtime.json'), JSON.stringify({ ...manifest, payloadDigest: '0'.repeat(64) }))
     assert.equal(runtimeReusable(output, manifest), false)
+  })
+})
+
+// Construct ordinary ZIPs in memory so this suite needs no downloaded runtime or interpreter.
+describe('locked runtime ZIP installation', () => {
+  const filename = 'node-v24.21.0-win-x64.zip'
+  const root = filename.slice(0, -4)
+  const bytes = strToU8('fixture')
+  function fixture(t, entries) {
+    const dir = mkdtempSync(join(tmpdir(), 'ds-bot-archive-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const archive = join(dir, 'archive')
+    const staging = join(dir, 'staging')
+    mkdirSync(staging)
+    writeFileSync(archive, zipSync(entries))
+    return { archive, staging, output: join(dir, 'output') }
+  }
+
+  test('Windows Node installs only bin/node.exe and LICENSE and removes staging', async t => {
+    const { archive, staging, output } = fixture(t, {
+      [`${root}/node.exe`]: bytes,
+      [`${root}/LICENSE`]: bytes,
+      [`${root}/extras/notes.txt`]: bytes,
+    })
+    await unpackNodeRuntime(archive, filename, output, staging)
+    assert.deepEqual(readdirSync(output).sort(), ['LICENSE', 'bin'])
+    assert.equal(readFileSync(join(output, 'bin', 'node.exe'), 'utf8'), 'fixture')
+    assert.equal(readFileSync(join(output, 'LICENSE'), 'utf8'), 'fixture')
+    assert.deepEqual(readdirSync(staging), [])
+  })
+
+  test('a broken Node archive aborts before copying and removes staging', async t => {
+    const { archive, staging, output } = fixture(t, {})
+    writeFileSync(archive, 'incomplete')
+    await assert.rejects(unpackNodeRuntime(archive, filename, output, staging), /end of central directory/i)
+    assert.equal(existsSync(output), false)
+    assert.deepEqual(readdirSync(staging), [])
+  })
+
+  test('wheel preserves scripts, empty directories and Unix permission bits subject to umask', async t => {
+    const { archive, output } = fixture(t, {
+      'pkg/': [new Uint8Array(), { os: 3, attrs: 0o40750 << 16 }],
+      'pkg/__init__.py': bytes,
+      'pkg/empty/': new Uint8Array(),
+      'pkg.data/scripts/tool': [bytes, { os: 3, attrs: 0o100755 << 16 }],
+    })
+    await unpackPrimaryRuntimeWheel(archive, output)
+    const tool = join(output, 'pkg.data', 'scripts', 'tool')
+    assert.equal(readFileSync(tool, 'utf8'), 'fixture')
+    assert.deepEqual(readdirSync(join(output, 'pkg', 'empty')), [])
+    if (process.platform !== 'win32') {
+      const mask = ~process.umask()
+      assert.equal(statSync(tool).mode & 0o777, 0o755 & mask)
+      assert.equal(statSync(join(output, 'pkg')).mode & 0o777, 0o750 & mask)
+      assert.equal(statSync(join(output, 'pkg', '__init__.py')).mode & 0o777, 0o644 & mask)
+    }
+  })
+
+  test('unsupported wheel schemes stop installation before subsequent files', async t => {
+    const { archive, output } = fixture(t, { 'pkg.data/headers/api.h': bytes, 'later.py': bytes })
+    await assert.rejects(unpackPrimaryRuntimeWheel(archive, output), /unsupported installation paths/)
+    assert.equal(existsSync(join(output, 'later.py')), false)
   })
 })

@@ -81,7 +81,7 @@ try {
     pkg.dependencies['@deepseek-ai/dsh'] = version
     pkg.dependencies['@deepseek-ai/dsh-agent-loop-testkit'] = version
   }
-  delete pkg.overrides
+  const permanent = pkg.overrides
   writeJson(packageFile, pkg)
 
   const direct = new Set(Object.keys(pkg.dependencies ?? {}))
@@ -90,7 +90,10 @@ try {
   // DSH-owned packages belong to the requested release. Pin them to the app only when the
   // app is on that same release; forcing an older app pin onto a newer harness makes npm
   // reject the direct dependency. Direct dependencies are never overridden.
-  const canPin = name => !direct.has(name) && (sameDsh || !name.startsWith('@deepseek-ai/'))
+  // Keep the harness security fixes even when an older app lock is checked out.
+  const protectedNames = new Set(['cross-spawn', '@modelcontextprotocol/core',
+    ...Object.values(permanent ?? {}).flatMap(rule => Object.keys(rule))])
+  const canPin = name => !protectedNames.has(name) && !direct.has(name) && (sameDsh || !name.startsWith('@deepseek-ai/'))
 
   // First resolve the dependency graph of the requested DSH release, then pin every
   // shared package that the app lock has at one unambiguous version. The second resolve
@@ -100,14 +103,14 @@ try {
   const first = compare()
   const pins = first.missing.filter(canPin)
   if (pins.length > 0) {
-    pkg.overrides = Object.fromEntries(pins.map(name => [name, [...first.app.get(name)][0]]))
+    pkg.overrides = { ...permanent, ...Object.fromEntries(pins.map(name => [name, [...first.app.get(name)][0]])) }
     writeJson(packageFile, pkg)
     let ok = false
     try {
       ok = npm([])
     } finally {
       // Never leave temporary app pins in the harness manifest.
-      delete pkg.overrides
+      pkg.overrides = permanent
       writeJson(packageFile, pkg)
     }
     if (!ok) throw new Error('aligned harness lock resolution failed')

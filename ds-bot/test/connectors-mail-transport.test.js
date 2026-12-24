@@ -165,7 +165,7 @@ test('loading the plugin does not load mailparser', async () => {
   const script = `
     import { registerHooks } from 'node:module'
     registerHooks({ resolve(specifier, context, next) {
-      if (specifier === 'mailparser') throw new Error('mailparser loaded at import time')
+      if (specifier === 'mailparser' || specifier.endsWith('/mail-parser.js')) throw new Error('mailparser loaded at import time')
       return next(specifier, context)
     } })
     await import(${JSON.stringify(new URL('../src/host/connectors/mail/transport.js', import.meta.url).href)})

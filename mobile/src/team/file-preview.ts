@@ -1,3 +1,4 @@
+import { isTag } from 'domhandler'
 import { Unzip, UnzipInflate, strFromU8 } from 'fflate'
 import { DomUtils, parseDocument } from 'htmlparser2'
 import { marked } from 'marked'
@@ -96,7 +97,7 @@ function staticHtml(source: string) {
   function render(node: Node, depth: number): string {
     if (depth > 100) throw new PreviewError('unreadable')
     if (node.type === 'text') return escapeText(node.data)
-    if (!DomUtils.isTag(node) || SKIP.has(node.name)) return ''
+    if (!isTag(node) || SKIP.has(node.name)) return ''
     if (node.name === 'img') return escapeText(node.attribs.alt ?? '')
     if (node.name === 'br' || node.name === 'hr') return `<${node.name}>`
     const body = node.children.map(child => render(child, depth + 1)).join('')
@@ -150,19 +151,19 @@ function docxBody(archive: Uint8Array) {
   }
   if (xml === undefined) throw new PreviewError('unreadable')
 
-  const root = parseDocument(xml, { xmlMode: true }).children.find(DomUtils.isTag)
+  const root = parseDocument(xml, { xmlMode: true }).children.find(isTag)
   if (root === undefined || root.name.split(':').pop() !== 'document') throw new PreviewError('unreadable')
   const colon = root.name.indexOf(':')
   const prefix = colon < 0 ? '' : root.name.slice(0, colon + 1)
   const namespace = root.attribs[colon < 0 ? 'xmlns' : `xmlns:${prefix.slice(0, -1)}`]
   if (namespace !== 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
     && namespace !== 'http://purl.oclc.org/ooxml/wordprocessingml/main') throw new PreviewError('unreadable')
-  const body = root.children.find(node => DomUtils.isTag(node) && node.name === `${prefix}body`)
+  const body = root.children.find(node => isTag(node) && node.name === `${prefix}body`)
   if (body === undefined) throw new PreviewError('unreadable')
 
   function render(node: Node, depth: number): string {
     if (depth > 100) throw new PreviewError('unreadable')
-    if (!DomUtils.isTag(node) || !node.name.startsWith(prefix)) return ''
+    if (!isTag(node) || !node.name.startsWith(prefix)) return ''
     const renderChildren = () => node.children.map(child => render(child, depth + 1)).join('')
     switch (node.name.slice(prefix.length)) {
       case 't': return escapeText(DomUtils.getText(node))
@@ -170,9 +171,9 @@ function docxBody(archive: Uint8Array) {
       case 'tab': return ' '
       case 'body': case 'r': case 'hyperlink': case 'ins': case 'moveTo': case 'sdt': case 'sdtContent': return renderChildren()
       case 'p': {
-        const props = node.children.find(child => DomUtils.isTag(child) && child.name === `${prefix}pPr`)
-        const style = props && DomUtils.isTag(props) ? props.children.find(child => DomUtils.isTag(child) && child.name === `${prefix}pStyle`) : undefined
-        const heading = style && DomUtils.isTag(style) ? /^heading([1-6])$/i.exec(style.attribs[`${prefix}val`] ?? '') : null
+        const props = node.children.find(child => isTag(child) && child.name === `${prefix}pPr`)
+        const style = props && isTag(props) ? props.children.find(child => isTag(child) && child.name === `${prefix}pStyle`) : undefined
+        const heading = style && isTag(style) ? /^heading([1-6])$/i.exec(style.attribs[`${prefix}val`] ?? '') : null
         const tag = heading ? `h${heading[1]}` : 'p'
         return `<${tag}>${renderChildren() || '<br>'}</${tag}>`
       }
