@@ -7,5 +7,22 @@
     "jsdom": "29.1.1",
     "oxlint": "1.76.0",
     "@deepseek-ai/dsh-agent-loop-testkit": "0.2.2-rc.5"
+  },
+  "overrides": {
+    "@deepseek-ai/dsh-experimental-liveshare@0.2.2-rc.5": {
+      "undici": "8.14.1"
+    },
+    "@deepseek-ai/dsh-http-proxy@0.2.2-rc.5": {
+      "undici": "8.14.1"
+    },
+    "@deepseek-ai/dsh-mcp-client@0.2.2-rc.5": {
+      "@modelcontextprotocol/client": "2.4.0"
+    },
+    "@deepseek-ai/dsh-web-fetch-http@0.2.2-rc.5": {
+      "undici": "8.14.1"
+    },
+    "@deepseek-ai/libreoffice-kit@0.2.3": {
+      "fflate": "0.8.4"
+    }
   }
 }

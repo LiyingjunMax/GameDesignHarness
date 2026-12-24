@@ -357,3 +357,9 @@ Includes or depends on the following third-party components:
   - Inline HTML sandbox theme bridge & error capture adapted from
     @deepseek-ai/dsh-client-ui-sidebar-documentpreview (MIT License, Copyright (c) 2026 DeepSeek)
     and Agent Showcard 1.0 Specification (liliMozi/showcard).
+
+ds-bot/mail-parser.js includes only the code used by the mail reader from
+mailparser (https://github.com/nodemailer/mailparser), html-to-text
+(https://github.com/html-to-text/node-html-to-text) and htmlparser2
+(https://github.com/fb55/htmlparser2). The generated module contains their
+MIT license notices.

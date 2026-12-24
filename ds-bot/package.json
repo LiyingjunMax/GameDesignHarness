@@ -51,6 +51,7 @@
     "src/office/",
     "client.js",
     "link.js",
+    "mail-parser.js",
     "office.js",
     "web-search.js",
     "web-fetch.js",
@@ -61,7 +62,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "node scripts/build-client.mjs && node scripts/build-link.mjs",
+    "build": "node scripts/build-client.mjs && node scripts/build-link.mjs && node scripts/build-mail-parser.mjs",
     "test": "node --import ./test/harness-resolve.mjs --test --test-timeout=120000 --test-force-exit \"test/*.test.js\"",
     "test:windows": "node --import ./test/harness-resolve.mjs --test --test-concurrency=2 --test-timeout=120000 --test-force-exit \"test/*.test.js\"",
     "test:windows:shard": "node scripts/run-tests-shard.mjs",
@@ -115,6 +116,7 @@
     "@xyflow/react": "12.12.1",
     "esbuild": "0.28.2",
     "mafs": "0.21.0",
+    "mailparser": "3.12.4",
     "maplibre-gl": "6.18.0",
     "qrcode-generator": "2.0.4",
     "react": "19.3.1",
@@ -124,22 +126,42 @@
     "@dagrejs/dagre": "3.1.4",
     "@jitl/quickjs-ng-wasmfile-release-sync": "0.32.0",
     "@modelcontextprotocol/client": "2.4.0",
+    "@selderee/plugin-htmlparser2": "0.12.0",
+    "@zone-eu/mailsplit": "5.4.29",
     "acorn": "8.19.0",
+    "deepmerge-ts": "8.0.2",
+    "dom-serializer": "2.0.0",
+    "domelementtype": "2.3.0",
+    "domhandler": "5.0.3",
+    "entities": "7.0.1",
+    "he": "1.2.0",
     "imapflow": "2.9.1",
     "jpeg-js": "0.4.4",
     "jsonrepair": "3.15.0",
-    "mailparser": "3.12.4",
+    "libmime": "5.6.3",
+    "linkify-it": "5.0.2",
     "nodemailer": "10.2.1",
     "playwright-core": "1.64.1",
     "pngjs": "7.0.0",
+    "punycode.js": "2.3.1",
     "quickjs-emscripten-core": "0.32.0",
     "saxes": "6.0.0",
+    "selderee": "0.12.0",
     "semver": "^7.8.6",
-    "undici": "8.11.2",
-    "ws": "8.18.3"
+    "tlds": "1.261.0",
+    "undici": "8.14.1",
+    "ws": "8.23.4"
   },
   "bin": {
     "ds-bot": "./bin/ds-bot-cli.mjs",
     "ds-bot-mcp": "./bin/ds-bot-mcp.mjs"
+  },
+  "overrides": {
+    "htmlparser2@10.1.0": {
+      "domutils": "4.1.2"
+    },
+    "mafs@0.21.0": {
+      "katex": "0.18.10"
+    }
   }
 }

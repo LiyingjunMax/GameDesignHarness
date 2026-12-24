@@ -121,7 +121,7 @@ export async function connectImap(account, deps = {}) {
     const message = await imap.fetchOne(uid, { source: true, envelope: true, bodyStructure: true }, { uid: true })
     if (message === false) throw new Error('No such message')
     // Keep optional mail decoding out of plugin activation.
-    const { simpleParser } = await import('mailparser')
+    const { simpleParser } = await import('../../../../mail-parser.js')
     const parsed = await simpleParser(message.source)
     return {
       uid, folder,

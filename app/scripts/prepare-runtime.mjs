@@ -7,16 +7,42 @@
 // prune-python-tests.ts (MIT); see NOTICE. Unlike DSH's, this payload ships no pnpm.
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createWriteStream, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { pipeline } from 'node:stream/promises'
 import { parseArgs } from 'node:util'
 import { copyPrimaryRuntime, parsePrimaryRuntime, workspaceDependencyPaths } from '@deepseek-ai/dsh-tool-workspace-dependencies'
-import extractZip from 'extract-zip'
+import { openPromise } from 'yauzl'
 import Papa from 'papaparse'
 import { x as extractTar } from 'tar'
+
+// Only ordinary files and directories are needed in the pinned Windows Node ZIP and wheels.
+// yauzl validates relative entry names. Never follow archive links or overwrite existing files.
+async function extractZip(archive, { dir, onEntry }) {
+  const zip = await openPromise(archive, { strictFileNames: true })
+  try {
+    for await (const entry of zip.eachEntry()) {
+      onEntry?.(entry)
+      const path = join(dir, entry.fileName)
+      const mode = entry.externalFileAttributes >>> 16
+      const kind = mode & 0o170000
+      const directory = entry.fileName.endsWith('/')
+      if (kind && kind !== (directory ? 0o040000 : 0o100000)) {
+        throw new Error(`primary runtime: unsupported ZIP entry: ${entry.fileName}`)
+      }
+      mkdirSync(directory ? path : dirname(path), { recursive: true, mode: (directory && (mode & 0o777)) || 0o755 })
+      if (!directory) {
+        const input = await zip.openReadStreamPromise(entry)
+        await pipeline(input, createWriteStream(path, { flags: 'wx', mode: (mode & 0o777) || 0o644 }))
+      }
+    }
+  } finally {
+    zip.close()
+  }
+}
 
 const lock = JSON.parse(readFileSync(new URL('./primary-runtime.lock.json', import.meta.url), 'utf8'))
 
@@ -139,14 +165,20 @@ async function downloadNodeRuntime(target, destination, cache) {
   const artifact = lock.targets[target]
   const filename = `node-v${lock.nodeVersion}-${artifact.nodeArchive}`
   const archive = await downloadPrimaryRuntimeAsset(`https://nodejs.org/dist/v${lock.nodeVersion}/${filename}`, artifact.nodeSha256, cache)
-  const staging = mkdtempSync(join(tmpdir(), 'ds-bot-node-'))
+  await unpackNodeRuntime(archive, filename, destination)
+}
+
+/** Copy only the executable and license from a verified Node distribution. */
+export async function unpackNodeRuntime(archive, filename, destination, stagingParent = tmpdir()) {
+  const windows = filename.endsWith('.zip')
+  const staging = mkdtempSync(join(stagingParent, 'ds-bot-node-'))
   try {
-    if (target === 'win-x64') await extractZip(archive, { dir: staging })
+    if (windows) await extractZip(archive, { dir: staging })
     else await extractTar({ file: archive, cwd: staging })
     const source = join(staging, filename.replace(/\.(?:zip|tar\.gz)$/u, ''))
     mkdirSync(join(destination, 'bin'), { recursive: true })
-    cpSync(join(source, ...(target === 'win-x64' ? ['node.exe'] : ['bin', 'node'])),
-      join(destination, 'bin', target === 'win-x64' ? 'node.exe' : 'node'))
+    cpSync(join(source, ...(windows ? ['node.exe'] : ['bin', 'node'])),
+      join(destination, 'bin', windows ? 'node.exe' : 'node'))
     cpSync(join(source, 'LICENSE'), join(destination, 'LICENSE'))
   } finally {
     rmSync(staging, { recursive: true, force: true })
@@ -210,7 +242,7 @@ export function runtimeReusable(output, manifest) {
  * @param {string} archive - Hash-verified wheel archive.
  * @param {string} destination - Absolute site-packages directory.
  */
-async function unpackPrimaryRuntimeWheel(archive, destination) {
+export async function unpackPrimaryRuntimeWheel(archive, destination) {
   await extractZip(archive, {
     dir: destination,
     onEntry: (entry) => {
